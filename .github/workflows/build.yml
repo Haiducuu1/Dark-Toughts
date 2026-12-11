@@ -1,0 +1,99 @@
+name: DARK TOUGHTS APK
+on:
+  push:
+    paths:
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Fetch NewPipe source
+        run: git clone --depth 1 --branch v0.29.3 https://github.com/TeamNewPipe/NewPipe.git NewPipe
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Customize DARK TOUGHTS
+        run: |
+          cat > customize.py <<'PYTHON'
+          from pathlib import Path
+          import sys, re, xml.etree.ElementTree as ET
+          root=Path(sys.argv[1]).resolve(); app=root/'app'; res=app/'src/main/res'
+          def edit(p, fn):
+              s=p.read_text(encoding='utf-8'); t=fn(s)
+              if t!=s: p.write_text(t,encoding='utf-8')
+              return s!=t
+          def named(s, typ, name, value):
+              pattern=rf'(<{typ}\b[^>]*\bname="{re.escape(name)}"[^>]*>)[^<]*(</{typ}>)'
+              return re.sub(pattern,lambda m:m[1]+value+m[2],s)
+          p=app/'build.gradle.kts'
+          def gradle(s):
+              s,n=re.subn(r'applicationId\s*=\s*NEWPIPE_APPLICATION_ID_OLD', 'applicationId = "app.darktoughts.player"',s)
+              if n!=1: raise RuntimeError('Unexpected applicationId configuration')
+              s,n=re.subn(r'resValue\("string",\s*"app_name",\s*"[^"\n]*"\)', 'resValue("string", "app_name", "DARK TOUGHTS")',s)
+              if n<1: raise RuntimeError('App name not found')
+              return s
+          edit(p,gradle)
+          colors={
+          'light_background_color':'#FAF9FF','light_dialog_background_color':'#FFFFFF','light_settings_accent_color':'#6846B8','light_card_item_background_color':'#FFFFFF','light_card_item_contrast_color':'#EEEAF8','light_border_color':'#22705D95','light_separator_color':'#18705D95','light_contrast_background_color':'#146846B8',
+          'dark_background_color':'#000000','dark_dialog_background_color':'#111018','dark_settings_accent_color':'#BAA0FF','dark_card_item_background_color':'#100E17','dark_card_item_contrast_color':'#211B30','dark_separator_color':'#22BAA0FF','dark_border_color':'#33BAA0FF',
+          'black_background_color':'#000000','black_card_item_background_color':'#100E17','black_card_item_contrast_color':'#211B30','black_border_color':'#33BAA0FF',
+          'ic_launcher_background':'#100B1C','light_youtube_primary_color':'#59409A','light_youtube_accent_color':'#6846B8','dark_youtube_primary_color':'#211734','dark_youtube_accent_color':'#BAA0FF'}
+          found=set()
+          for p in (res/'values').glob('*.xml'):
+              def apply(s):
+                  for k,v in colors.items():
+                      if re.search(r'<color\b[^>]*\bname="'+k+'"',s):
+                          found.add(k); s=named(s,'color',k,v)
+                  return s
+              edit(p,apply)
+          missing=set(colors)-found
+          if missing: print('Optional colors not found: '+', '.join(sorted(missing)))
+          for p in res.glob('values*/strings.xml'):
+              edit(p,lambda s:named(named(named(s,'string','light_theme_title','White Angel'),'string','dark_theme_title','Dark Toughts'),'string','black_theme_title','Dark Toughts AMOLED'))
+          icon='''<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#100B1C" android:pathData="M0,0 L108,0 L108,108 L0,108 Z"/>
+              <path android:fillColor="#BAA0FF" android:pathData="M54,14 L91,37 L91,71 L54,94 L17,71 L17,37 Z"/>
+              <path android:fillColor="#100B1C" android:pathData="M54,20 L85,40 L85,68 L54,88 L23,68 L23,40 Z"/>
+              <path android:fillColor="#FFFFFF" android:pathData="M43,34 L73,54 L43,74 Z"/>
+              <path android:fillColor="#BAA0FF" android:pathData="M28,29 L42,24 L35,39 Z M80,29 L66,24 L73,39 Z"/>
+          </vector>'''
+          (res/'drawable').mkdir(exist_ok=True)
+          (res/'drawable/dark_toughts_icon.xml').write_text(icon,encoding='utf-8')
+          manifest=app/'src/main/AndroidManifest.xml'
+          edit(manifest,lambda s:s.replace('android:icon="@mipmap/ic_launcher"','android:icon="@drawable/dark_toughts_icon"').replace('android:logo="@mipmap/ic_launcher"','android:logo="@drawable/dark_toughts_icon"'))
+          for p in [manifest,res/'drawable/dark_toughts_icon.xml',res/'values/colors.xml',res/'values/strings.xml']:
+              ET.parse(p)
+          playlist=app/'src/main/java/org/schabi/newpipe/local/playlist/LocalPlaylistFragment.java'
+          for token in ['sharePlaylist(WITH_TITLES)', 'sharePlaylist(JUST_URLS)', 'sharePlaylist(YOUTUBE_TEMP_PLAYLIST)']:
+              if token not in playlist.read_text(encoding='utf-8'): raise RuntimeError('Playlist sharing not found: '+token)
+          print('Customization applied. Build and device tests are required.')
+          PYTHON
+          python3 customize.py NewPipe
+      - name: Build Android APK
+        working-directory: NewPipe
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --stacktrace -DskipFormatKtlint -x runCheckstyle -x runKtlint -x checkDependenciesOrder
+      - name: Prepare APK and corresponding source
+        run: |
+          mkdir -p output
+          cp NewPipe/app/build/outputs/apk/debug/app-debug.apk output/DARK_TOUGHTS.apk
+          tar --exclude=.git --exclude=.gradle --exclude=build --exclude=.kotlin -czf output/DARK_TOUGHTS-source.tar.gz -C NewPipe .
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DARK_TOUGHTS-APK
+          path: output/DARK_TOUGHTS.apk
+          if-no-files-found: error
+      - name: Upload GPL source
+        uses: actions/upload-artifact@v4
+        with:
+          name: DARK_TOUGHTS-source
+          path: output/DARK_TOUGHTS-source.tar.gz
+          if-no-files-found: error
