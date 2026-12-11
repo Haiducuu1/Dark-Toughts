@@ -56,6 +56,78 @@ jobs:
           if missing: print('Optional colors not found: '+', '.join(sorted(missing)))
           for p in res.glob('values*/strings.xml'):
               edit(p,lambda s:named(named(named(s,'string','light_theme_title','White Angel'),'string','dark_theme_title','Dark Toughts'),'string','black_theme_title','Dark Toughts AMOLED'))
+          # DARK TOUGHTS v0.3 — native UI and quality settings
+          more_colors={
+              'dark_background_color':'#000000','dark_dialog_background_color':'#0D0D12',
+              'dark_card_item_background_color':'#0C0C10','dark_card_item_contrast_color':'#181421',
+              'dark_ripple_color':'#33BAA0FF','dark_selected_color':'#29BAA0FF',
+              'dark_contrast_background_color':'#1FBAA0FF','dark_queue_background_color':'#F0000000',
+              'black_background_color':'#000000','black_card_item_background_color':'#0A0A0E',
+              'black_card_item_contrast_color':'#15121D','black_contrast_background_color':'#1FBAA0FF',
+              'black_separator_color':'#15FFFFFF','black_border_color':'#20FFFFFF',
+              'dark_youtube_primary_color':'#09090D','dark_youtube_accent_color':'#C3A6FF',
+              'light_background_color':'#FFFFFF','light_dialog_background_color':'#FFFFFF',
+              'light_card_item_background_color':'#F7F5FC','light_card_item_contrast_color':'#EDE8FA',
+              'light_youtube_primary_color':'#514078','light_youtube_accent_color':'#6546AA',
+              'light_ripple_color':'#226846B8','light_selected_color':'#176846B8',
+              'light_settings_accent_color':'#6546AA','duration_background_color':'#D9000000',
+              'placeholder_background':'#24202E','placeholder_foreground':'#60556E'}
+          for p in (res/'values').glob('*.xml'):
+              edit(p,lambda s: __import__('functools').reduce(lambda t,kv:named(t,'color',kv[0],kv[1]),more_colors.items(),s))
+          keys=res/'values/settings_keys.xml'
+          def settings(s):
+              for k,v in {
+                  'default_resolution_value':'@string/best_resolution_key',
+                  'default_popup_resolution_value':'@string/best_resolution_key',
+                  'default_theme_value':'@string/black_theme_key',
+                  'default_night_theme_value':'@string/black_theme_key',
+                  'default_audio_format_value':'@string/dt_audio_auto_key',
+                  'image_quality_default':'@string/image_quality_high_key'
+              }.items(): s=named(s,'string',k,v)
+              s=s.replace('<string-array name="audio_format_description_list">','<string name="dt_audio_auto_key">dt_audio_auto</string>\n    <string-array name="audio_format_description_list">\n        <item>@string/dt_max_audio_quality</item>')
+              s=s.replace('<string-array name="audio_format_values_list">','<string-array name="audio_format_values_list">\n        <item>@string/dt_audio_auto_key</item>')
+              return s
+          edit(keys,settings)
+          strings=res/'values/strings.xml'
+          edit(strings,lambda s:s.replace('</resources>','    <string name="dt_max_audio_quality">Maximum quality (auto)</string>\n</resources>'))
+          for p in res.glob('values*/strings.xml'):
+              edit(p,lambda s:named(named(named(s,'string','light_theme_title','White Angel'),'string','dark_theme_title','Dark Eclipse'),'string','black_theme_title','Dark AMOLED'))
+          va=res/'xml/video_audio_settings.xml'
+          edit(va,lambda s:s.replace('android:defaultValue="false"\n        android:key="@string/show_higher_resolutions_key"','android:defaultValue="true"\n        android:key="@string/show_higher_resolutions_key"'))
+          # NewPipe's existing comparator ranks by bitrate when the chosen audio format is null.
+          # The added automatic preference uses an unrecognized format key to select that branch.
+          helper=app/'src/main/java/org/schabi/newpipe/util/ListHelper.java'
+          assert 'Comparator.comparingInt(AudioStream::getAverageBitrate)' in helper.read_text(encoding='utf-8')
+          # Lightweight rounded artwork, touch feedback, and improved hierarchy.
+          drawable=res/'drawable'
+          def shape(name,content):
+              p=drawable/(name+'.xml'); p.write_text(content,encoding='utf-8'); ET.parse(p)
+          shape('dt_artwork_round','''<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle"><solid android:color="#18141F"/><corners android:radius="12dp"/></shape>''')
+          shape('dt_card_ripple','''<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="?attr/colorControlHighlight"><item><shape android:shape="rectangle"><solid android:color="?attr/card_item_background_color"/><corners android:radius="16dp"/></shape></item></ripple>''')
+          shape('dt_search_round','''<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle"><solid android:color="#28FFFFFF"/><corners android:radius="24dp"/><padding android:left="14dp" android:right="14dp"/></shape>''')
+          shape('dt_quality_pill','''<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#50C3A6FF"><item><shape android:shape="rectangle"><solid android:color="#B020172B"/><corners android:radius="18dp"/><stroke android:width="1dp" android:color="#80C3A6FF"/></shape></item></ripple>''')
+          def tag_edit(s,id,fn):
+              pattern=r'<[\w.]+\b[^>]*android:id="@\+id/'+re.escape(id)+r'"[^>]*>'
+              return re.sub(pattern,lambda m:fn(m[0]),s)
+          for name in ['list_stream_item.xml','list_stream_grid_item.xml','list_playlist_item.xml','list_playlist_grid_item.xml','list_playlist_mini_item.xml']:
+              p=res/'layout'/name
+              def card(s):
+                  s=tag_edit(s,'itemRoot',lambda t:t.replace('android:background="?attr/selectableItemBackground"','android:background="@drawable/dt_card_ripple"\n    android:layout_marginHorizontal="6dp"\n    android:layout_marginVertical="3dp"'))
+                  s=tag_edit(s,'itemThumbnailView',lambda t:t.replace('android:id="@+id/itemThumbnailView"','android:id="@+id/itemThumbnailView"\n        android:background="@drawable/dt_artwork_round"\n        android:clipToOutline="true"'))
+                  for id in ['itemVideoTitleView','itemTitleView']:
+                      s=tag_edit(s,id,lambda t:t.replace('android:maxLines="2"','android:maxLines="2"\n        android:fontFamily="sans-serif-medium"'))
+                  return s
+              edit(p,card); ET.parse(p)
+          search=res/'layout/toolbar_search_layout.xml'
+          edit(search,lambda s:tag_edit(s,'toolbar_search_edit_text',lambda t:t.replace('android:background="@null"','android:background="@drawable/dt_search_round"')))
+          player=res/'layout/player.xml'
+          edit(player,lambda s:tag_edit(s,'qualityTextView',lambda t:t.replace('android:background="?attr/selectableItemBackground"','android:background="@drawable/dt_quality_pill"')))
+          dims=res/'values/dimens.xml'
+          edit(dims,lambda s:named(named(named(s,'dimen','video_item_search_title_text_size','15sp'),'dimen','video_item_search_image_right_margin','10dp'),'dimen','video_item_search_uploader_text_size','12sp'))
+          style=res/'values/styles.xml'
+          edit(style,lambda s:s.replace('<item name="colorControlActivated">?attr/colorPrimary</item>','<item name="colorControlActivated">?attr/colorAccent</item>'))
+          for p in [keys,strings,va,search,player,dims,style]: ET.parse(p)
+          print('v0.3 native styling and maximum quality defaults applied.')
           icon='''<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
               <path android:fillColor="#100B1C" android:pathData="M0,0 L108,0 L108,108 L0,108 Z"/>
               <path android:fillColor="#BAA0FF" android:pathData="M54,14 L91,37 L91,71 L54,94 L17,71 L17,37 Z"/>
@@ -79,7 +151,7 @@ jobs:
         working-directory: NewPipe
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --stacktrace -DskipFormatKtlint -x runCheckstyle -x runKtlint -x checkDependenciesOrder
+          ./gradlew :app:assembleDebug -DversionNameSuffix=-DT0.3 --stacktrace -DskipFormatKtlint -x runCheckstyle -x runKtlint -x checkDependenciesOrder
       - name: Prepare APK and corresponding source
         run: |
           mkdir -p output
